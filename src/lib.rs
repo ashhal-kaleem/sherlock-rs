@@ -5,8 +5,12 @@
 //! The site manifest format, detection semantics and CLI surface follow the
 //! upstream Python project (MIT licensed); see `NOTICE.md` for attribution.
 
+pub mod checker;
+pub mod result;
 pub mod sites;
 
+pub use checker::{Checker, CheckerConfig};
+pub use result::{QueryResult, QueryStatus, SiteResult};
 pub use sites::{ErrorType, Manifest, ManifestError, OneOrMany, RequestMethod, Site};
 
 /// Crate version, as reported by `--version`.

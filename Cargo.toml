@@ -2,7 +2,7 @@
 name = "sherlock-rs"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.74"
+rust-version = "1.85"
 license = "MIT"
 authors = ["Ashhal Kaleem"]
 description = "Rust reimplementation of Sherlock: hunt down social media accounts by username across social networks"
@@ -11,8 +11,12 @@ keywords = ["osint", "username", "sherlock", "cli"]
 categories = ["command-line-utilities"]
 
 [dependencies]
+fancy-regex = "0.21.0"
+indexmap = { version = "2.11.4", features = ["serde"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "socks", "charset", "gzip", "brotli", "deflate", "http2", "system-proxy"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tokio = { version = "1.53.4", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
 
 [profile.release]
 lto = true

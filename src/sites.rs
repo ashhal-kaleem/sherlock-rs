@@ -5,6 +5,7 @@
 //! human-readable site name to its probe configuration, plus an optional
 //! `$schema` key that carries no site data.
 
+use indexmap::IndexMap;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -153,7 +154,7 @@ impl Site {
         }
         // The upstream schema makes errorMsg/errorUrl conditionally required.
         if self.error_type.contains(&ErrorType::Message)
-            && self.error_msg.as_ref().map_or(true, |msgs| msgs.is_empty())
+            && self.error_msg.as_ref().is_none_or(|msgs| msgs.is_empty())
         {
             return Err("errorType \"message\" requires a non-empty errorMsg".to_string());
         }
@@ -203,20 +204,21 @@ impl From<serde_json::Error> for ManifestError {
     }
 }
 
-/// All sites from a manifest, keyed by name.
+/// All sites from a manifest, keyed by name. Iteration follows manifest
+/// order, as upstream's dict does.
 #[derive(Debug, Clone, Default)]
 pub struct Manifest {
-    sites: BTreeMap<String, Site>,
+    sites: IndexMap<String, Site>,
 }
 
 impl Manifest {
     /// Parse manifest JSON in upstream `data.json` format. The `$schema`
     /// key, if present, is metadata and is skipped, as upstream does.
     pub fn parse(json: &str) -> Result<Manifest, ManifestError> {
-        let mut raw: BTreeMap<String, serde_json::Value> = serde_json::from_str(json)?;
-        raw.remove("$schema");
+        let mut raw: IndexMap<String, serde_json::Value> = serde_json::from_str(json)?;
+        raw.shift_remove("$schema");
 
-        let mut sites = BTreeMap::new();
+        let mut sites = IndexMap::new();
         for (name, value) in raw {
             let mut site: Site =
                 serde_json::from_value(value).map_err(|error| ManifestError::Site {
@@ -270,11 +272,29 @@ impl Manifest {
             .retain(|name, site| !site.is_nsfw || keep.contains(&name.to_lowercase()));
     }
 
+    /// Keep only the named sites (case-insensitive, as upstream's `--site`
+    /// matching behaves), returning the names that matched nothing.
+    pub fn retain_only(&mut self, names: &[&str]) -> Vec<String> {
+        let wanted: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
+        self.sites
+            .retain(|name, _| wanted.contains(&name.to_lowercase()));
+        names
+            .iter()
+            .filter(|name| {
+                !self
+                    .sites
+                    .keys()
+                    .any(|kept| kept.eq_ignore_ascii_case(name))
+            })
+            .map(|name| name.to_string())
+            .collect()
+    }
+
     /// Drop sites named in an exclusions list (exact names, as upstream
     /// applies its false-positive exclusions).
     pub fn remove_sites(&mut self, names: &[&str]) {
         for name in names {
-            self.sites.remove(*name);
+            self.sites.shift_remove(*name);
         }
     }
 }

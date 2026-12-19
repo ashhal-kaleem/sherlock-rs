@@ -8,8 +8,8 @@ site manifest format, detection semantics and CLI surface, and rebuilds the
 engine in Rust: one static binary, no Python environment, and concurrent
 probing of hundreds of sites with tokio.
 
-> Status: **work in progress.** Step 1 (crate scaffold + site-manifest model)
-> is done; the checker engine and CLI are being ported step by step below.
+> Status: **work in progress.** Steps 1-2 (crate scaffold, site-manifest
+> model, async checker engine) are done; the CLI is being ported next.
 > Do not rely on this binary yet — use upstream Sherlock for real work.
 
 ## Roadmap
@@ -17,7 +17,7 @@ probing of hundreds of sites with tokio.
 - [x] **Step 1 — Scaffold + manifest model.** Cargo crate, embedded upstream
   `data.json` (481 sites, pinned — see [NOTICE.md](NOTICE.md)), typed
   manifest parser with schema validation, unit + integration tests.
-- [ ] **Step 2 — Checker engine.** Async probing (tokio + reqwest), all three
+- [x] **Step 2 — Checker engine.** Async probing (tokio + reqwest), all three
   detection types (`status_code`, `message`, `response_url`), `regexCheck`
   legality checks (via `fancy-regex`: 9 upstream patterns use lookaround,
   which the `regex` crate cannot compile), WAF/unknown/illegal statuses,
@@ -40,7 +40,7 @@ cargo test
 ./target/release/sherlock-rs --version
 ```
 
-Requires Rust 1.74+.
+Requires Rust 1.85+.
 
 ## Attribution & license
 

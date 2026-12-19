@@ -1,10 +1,10 @@
 //! Command-line entry point.
 //!
-//! Step 1 of the port lands the crate scaffold and the site-manifest model;
-//! the async checker engine and full CLI parity with upstream Sherlock
-//! follow in the next steps (see the roadmap in README.md). Until then the
-//! binary reports its version and the size of the embedded manifest so the
-//! scaffold is verifiable end to end.
+//! Steps 1-2 of the port land the crate scaffold, the site-manifest model
+//! and the async checker engine (see `examples/live_check.rs`); full CLI
+//! parity with upstream Sherlock follows in Step 3 (see the roadmap in
+//! README.md). Until then the binary reports its version and the size of
+//! the embedded manifest so the scaffold is verifiable end to end.
 
 use sherlock_rs::Manifest;
 use std::process::ExitCode;
@@ -25,11 +25,11 @@ fn main() -> ExitCode {
             println!("Rust reimplementation of https://github.com/sherlock-project/sherlock");
             println!();
             println!("Embedded site manifest: {} sites", manifest.len());
-            println!("The checker engine is under construction; see README.md for the roadmap.");
+            println!("Checker engine ready; full CLI lands in Step 3. See README.md.");
             ExitCode::SUCCESS
         }
         Some(other) => {
-            eprintln!("sherlock-rs: '{other}' is not supported yet (checker engine in progress)");
+            eprintln!("sherlock-rs: '{other}' is not supported yet (CLI lands in Step 3)");
             ExitCode::FAILURE
         }
     }
