@@ -100,6 +100,20 @@ impl Checker {
     /// `config.concurrency` probes in flight. Results come back in manifest
     /// order, as upstream reports them.
     pub async fn check_username(&self, manifest: &Manifest, username: &str) -> Vec<SiteResult> {
+        self.check_username_streaming(manifest, username, |_| {})
+            .await
+    }
+
+    /// Like [`Checker::check_username`], but invokes `on_result` for each
+    /// site as its probe completes (completion order), so callers can print
+    /// results live instead of waiting for the slowest site. The returned
+    /// vector is still in manifest order.
+    pub async fn check_username_streaming(
+        &self,
+        manifest: &Manifest,
+        username: &str,
+        mut on_result: impl FnMut(&SiteResult),
+    ) -> Vec<SiteResult> {
         let semaphore = Arc::new(Semaphore::new(self.config.concurrency.max(1)));
         let mut tasks = JoinSet::new();
         for (index, site) in manifest.iter().enumerate() {
@@ -116,7 +130,9 @@ impl Checker {
         let mut results: Vec<(usize, SiteResult)> = Vec::with_capacity(manifest.len());
         while let Some(joined) = tasks.join_next().await {
             // A panicked probe task is a bug, not a site result; surface it.
-            results.push(joined.expect("probe task panicked"));
+            let (index, result) = joined.expect("probe task panicked");
+            on_result(&result);
+            results.push((index, result));
         }
         results.sort_by_key(|(index, _)| *index);
         results.into_iter().map(|(_, result)| result).collect()

@@ -290,6 +290,28 @@ impl Manifest {
             .collect()
     }
 
+    /// The subset of sites named in `names` (case-insensitive), in the
+    /// order requested, plus the names that matched nothing. Mirrors
+    /// upstream's `--site` pruning, which builds its site dict in
+    /// requested order and reports unsupported names.
+    pub fn subset(&self, names: &[&str]) -> (Manifest, Vec<String>) {
+        let mut sites = IndexMap::new();
+        let mut missing = Vec::new();
+        for name in names {
+            match self
+                .sites
+                .values()
+                .find(|site| site.name.eq_ignore_ascii_case(name))
+            {
+                Some(site) => {
+                    sites.insert(site.name.clone(), site.clone());
+                }
+                None => missing.push(name.to_string()),
+            }
+        }
+        (Manifest { sites }, missing)
+    }
+
     /// Drop sites named in an exclusions list (exact names, as upstream
     /// applies its false-positive exclusions).
     pub fn remove_sites(&mut self, names: &[&str]) {

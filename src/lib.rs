@@ -6,6 +6,7 @@
 //! upstream Python project (MIT licensed); see `NOTICE.md` for attribution.
 
 pub mod checker;
+pub mod cli;
 pub mod result;
 pub mod sites;
 

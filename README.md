@@ -8,29 +8,79 @@ site manifest format, detection semantics and CLI surface, and rebuilds the
 engine in Rust: one static binary, no Python environment, and concurrent
 probing of hundreds of sites with tokio.
 
-> Status: **work in progress.** Steps 1-2 (crate scaffold, site-manifest
-> model, async checker engine) are done; the CLI is being ported next.
-> Do not rely on this binary yet — use upstream Sherlock for real work.
+## Usage
+
+```sh
+cargo build --release
+./target/release/sherlock-rs USERNAME
+./target/release/sherlock-rs --site GitHub --site Reddit USERNAME
+./target/release/sherlock-rs --print-all --csv --txt USERNAME
+./target/release/sherlock-rs --proxy socks5://127.0.0.1:1080 USERNAME
+./target/release/sherlock-rs "user{?}name"   # checks user_name, user-name, user.name
+```
+
+The flag surface mirrors upstream Sherlock: `--verbose/-v/-d`, `--output/-o`,
+`--folderoutput/-fo`, `--csv`, `--xlsx`, `--txt`, `--site`, `--proxy/-p`,
+`--dump-response`, `--json/-j` (file, URL, or upstream PR number),
+`--timeout`, `--print-all`, `--print-found`, `--no-color`, `--browse/-b`,
+`--local/-l`, `--nsfw`, `--ignore-exclusions`. Run with `--help` for details.
+
+By default the live site manifest is fetched from the Sherlock project (with
+its false-positive exclusions list), exactly as upstream does; `--local`
+forces the embedded copy. If the live manifest cannot be fetched, the
+embedded copy is used with a warning instead of exiting.
+
+## How it works
+
+- **Manifest** (`src/sites.rs`): typed model of upstream `data.json`,
+  embedded at build time and pinned to a known upstream commit
+  (see [NOTICE.md](NOTICE.md)). Live manifests in the same format parse
+  through the same code path.
+- **Checker** (`src/checker.rs`): tokio + reqwest, 20 probes in flight
+  (upstream's thread-pool cap), results streamed to the terminal as they
+  complete and returned in manifest order. Detection replicates upstream
+  semantics, including its quirks: HEAD probes for `status_code` sites,
+  GET for `message` sites, redirects not followed for `response_url`
+  sites, detection methods applied in message → status_code →
+  response_url order, WAF challenge fingerprints, and `regexCheck`
+  legality via `fancy-regex` (9 upstream patterns use lookaround, which
+  the `regex` crate cannot compile).
+- **CLI** (`src/cli.rs`): upstream flags, output format and report files
+  (txt/csv/xlsx).
+
+### Deliberate deviations from upstream
+
+- No update check against the Python project's releases, and no
+  third-party promotional line after the results.
+- Live-manifest fetch failure falls back to the embedded manifest with a
+  warning; upstream exits.
+- Terminal results print in completion order; upstream prints in manifest
+  order, blocking on slow sites. Report files keep manifest order.
+- A malformed `regexCheck` in a custom manifest reports that site as
+  Unknown instead of crashing the run.
+
+## Benchmark
+
+Head-to-head against Python Sherlock 0.16.2 on the same embedded manifest
+(`--local` on both sides; the bundled `data.json` files are byte-identical).
+See [benchmarks/RESULTS.md](benchmarks/RESULTS.md) for methodology and raw
+numbers.
 
 ## Roadmap
 
 - [x] **Step 1 — Scaffold + manifest model.** Cargo crate, embedded upstream
-  `data.json` (481 sites, pinned — see [NOTICE.md](NOTICE.md)), typed
-  manifest parser with schema validation, unit + integration tests.
+  `data.json` (481 sites, pinned), typed manifest parser with schema
+  validation, unit + integration tests.
 - [x] **Step 2 — Checker engine.** Async probing (tokio + reqwest), all three
-  detection types (`status_code`, `message`, `response_url`), `regexCheck`
-  legality checks (via `fancy-regex`: 9 upstream patterns use lookaround,
-  which the `regex` crate cannot compile), WAF/unknown/illegal statuses,
+  detection types, `regexCheck` legality, WAF/unknown/illegal statuses,
   mock-server tests.
-- [ ] **Step 3 — CLI parity.** Upstream flags: `--site`, `--timeout`,
-  `--print-all`, `--no-color`, `--output`/`--folderoutput`, `--txt`, `--csv`,
-  `--json`, `--local`, `--nsfw`, `--ignore-exclusions`, `{?}` username
-  variants, multiple usernames. Live manifest fetch by default, embedded
-  copy as offline fallback.
-- [ ] **Step 4 — Proxy & polish.** `--proxy` (incl. SOCKS5/Tor), `--browse`,
-  `--dump-response`, `--xlsx`, CI (fmt, clippy, tests).
-- [ ] **Step 5 — Benchmark.** Head-to-head timing against Python Sherlock on
-  the same manifest, results published here.
+- [x] **Step 3 — CLI parity.** Upstream flags and output, txt/csv reports,
+  live manifest fetch with embedded fallback, exclusions, NSFW filtering,
+  `{?}` username variants, multiple usernames.
+- [x] **Step 4 — Proxy & polish.** `--proxy` (incl. SOCKS5/Tor), `--browse`,
+  `--dump-response`, `--xlsx`, CI (fmt, clippy, tests, release build).
+- [x] **Step 5 — Benchmark.** Timing and result-set comparison against
+  Python Sherlock, published in `benchmarks/RESULTS.md`.
 
 ## Build
 
