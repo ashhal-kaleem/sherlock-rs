@@ -8,10 +8,17 @@ site manifest format, detection semantics and CLI surface, and rebuilds the
 engine in Rust: one static binary, no Python environment, and concurrent
 probing of hundreds of sites with tokio.
 
+## Install
+
+```sh
+cargo install sherlock-osint   # binary is named sherlock-rs
+# or build from source:
+cargo build --release
+```
+
 ## Usage
 
 ```sh
-cargo build --release
 ./target/release/sherlock-rs USERNAME
 ./target/release/sherlock-rs --site GitHub --site Reddit USERNAME
 ./target/release/sherlock-rs --print-all --csv --txt USERNAME
@@ -27,8 +34,8 @@ The flag surface mirrors upstream Sherlock: `--verbose/-v/-d`, `--output/-o`,
 
 By default the live site manifest is fetched from the Sherlock project (with
 its false-positive exclusions list), exactly as upstream does; `--local`
-forces the embedded copy. If the live manifest cannot be fetched, the
-embedded copy is used with a warning instead of exiting.
+forces the embedded copy. If the live manifest cannot be fetched, the run
+fails with upstream's error, exactly as upstream does.
 
 ## How it works
 
@@ -37,8 +44,8 @@ embedded copy is used with a warning instead of exiting.
   (see [NOTICE.md](NOTICE.md)). Live manifests in the same format parse
   through the same code path.
 - **Checker** (`src/checker.rs`): tokio + reqwest, 20 probes in flight
-  (upstream's thread-pool cap), results streamed to the terminal as they
-  complete and returned in manifest order. Detection replicates upstream
+  (upstream's thread-pool cap), results printed and returned in manifest
+  order, as upstream reports them. Detection replicates upstream
   semantics, including its quirks: HEAD probes for `status_code` sites,
   GET for `message` sites, redirects not followed for `response_url`
   sites, detection methods applied in message → status_code →
@@ -48,16 +55,16 @@ embedded copy is used with a warning instead of exiting.
 - **CLI** (`src/cli.rs`): upstream flags, output format and report files
   (txt/csv/xlsx).
 
-### Deliberate deviations from upstream
+### Parity notes
 
-- No update check against the Python project's releases, and no
-  third-party promotional line after the results.
-- Live-manifest fetch failure falls back to the embedded manifest with a
-  warning; upstream exits.
-- Terminal results print in completion order; upstream prints in manifest
-  order, blocking on slow sites. Report files keep manifest order.
+- The update check runs against this project's own GitHub releases
+  (upstream checks the Python project's), with upstream's message format.
 - A malformed `regexCheck` in a custom manifest reports that site as
   Unknown instead of crashing the run.
+- Per-site verdicts can still differ from a Python run minutes apart:
+  sites rate-limit and bot-block inconsistently (e.g. Reddit, HackerNews,
+  pikabu, Snapchat flip verdicts between back-to-back runs of either
+  tool). The detection logic itself is upstream's.
 
 ## Benchmark
 
@@ -75,7 +82,7 @@ numbers.
   detection types, `regexCheck` legality, WAF/unknown/illegal statuses,
   mock-server tests.
 - [x] **Step 3 — CLI parity.** Upstream flags and output, txt/csv reports,
-  live manifest fetch with embedded fallback, exclusions, NSFW filtering,
+  live manifest fetch, exclusions, NSFW filtering,
   `{?}` username variants, multiple usernames.
 - [x] **Step 4 — Proxy & polish.** `--proxy` (incl. SOCKS5/Tor), `--browse`,
   `--dump-response`, `--xlsx`, CI (fmt, clippy, tests, release build).

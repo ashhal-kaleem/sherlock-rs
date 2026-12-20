@@ -1,14 +1,26 @@
 [package]
-name = "sherlock-rs"
-version = "0.2.0"
+name = "sherlock-osint"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.85"
 license = "MIT"
 authors = ["Ashhal Kaleem"]
 description = "Rust reimplementation of Sherlock: hunt down social media accounts by username across social networks"
 repository = "https://github.com/ashhal-kaleem/sherlock-rs"
+readme = "README.md"
 keywords = ["osint", "username", "sherlock", "cli"]
 categories = ["command-line-utilities"]
+
+# The crates.io name sherlock-rs was already taken by an unrelated
+# JSON-RPC client, so the package publishes as sherlock-osint while the
+# library and binary keep the sherlock_rs / sherlock-rs names.
+[lib]
+name = "sherlock_rs"
+path = "src/lib.rs"
+
+[[bin]]
+name = "sherlock-rs"
+path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4.6.10", features = ["derive"] }

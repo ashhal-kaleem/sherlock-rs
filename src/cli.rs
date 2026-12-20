@@ -1,13 +1,9 @@
 //! Command-line interface, mirroring upstream Sherlock's `main()` and
-//! `QueryNotifyPrint` output.
-//!
-//! Deliberate deviations from upstream, documented in README.md:
-//! * No update check against the Python project's releases, and no
-//!   third-party promotional line after the results.
-//! * If the live site manifest cannot be fetched, the embedded copy is used
-//!   with a warning instead of exiting.
-//! * Results print in completion order (upstream prints in manifest order,
-//!   blocking on slow sites); files are still written in manifest order.
+//! `QueryNotifyPrint` output, including the update check (against this
+//! project's own releases), manifest-order result printing, and the
+//! closing OSINTSearch line. If the live site manifest cannot be fetched,
+//! the run fails with upstream's error, as upstream does; `--local` uses
+//! the embedded copy.
 
 use crate::checker::{Checker, CheckerConfig};
 use crate::result::{QueryStatus, SiteResult};
@@ -267,7 +263,7 @@ impl Printer {
             self.claimed,
             self.paint(color::GREEN, ""),
             self.paint(color::RESET, ""),
-        )
+        ) + "\n\nGo deeper than a username. Explore public profiles and export your findings.\nTry OSINTSearch: \u{1b}]8;;https://osintsearch.org/go/sherlock\u{1b}\\https://osintsearch.org\u{1b}]8;;\u{1b}\\"
     }
 }
 
@@ -334,15 +330,17 @@ async fn load_manifest(args: &Args) -> Result<Manifest, String> {
             Some(location) => std::fs::read_to_string(location).map_err(|_| {
                 format!("Problem while attempting to access data file '{location}'.")
             })?,
-            None => match fetch_text(&args.proxy, MANIFEST_URL, Duration::from_secs(30)).await {
-                Ok(text) => text,
-                Err(error) => {
-                    println!(
-                        "Warning: Could not load live manifest ({error}), using embedded copy."
-                    );
-                    crate::sites::EMBEDDED_MANIFEST.to_string()
-                }
-            },
+            None => fetch_text(&args.proxy, MANIFEST_URL, Duration::from_secs(30))
+                .await
+                .map_err(|error| {
+                    if error.starts_with("Bad response") {
+                        error
+                    } else {
+                        format!(
+                            "Problem while attempting to access data file URL '{MANIFEST_URL}':  {error}"
+                        )
+                    }
+                })?,
         };
         manifest = Manifest::parse(&json).map_err(|e| e.to_string())?;
 
@@ -535,6 +533,36 @@ fn dump_block(manifest: &Manifest, username: &str, site: &SiteResult) -> String 
     out
 }
 
+/// Latest-release endpoint for this project (upstream checks its own repo
+/// the same way in `main()`).
+const FORGE_API_LATEST_RELEASE: &str =
+    "https://api.github.com/repos/ashhal-kaleem/sherlock-rs/releases/latest";
+
+/// Check for a newer release and print upstream's update notice. Any
+/// failure prints upstream's problem line and the run continues.
+async fn check_for_update(proxy: &Option<String>) {
+    let outcome = async {
+        let text = fetch_text(proxy, FORGE_API_LATEST_RELEASE, Duration::from_secs(10)).await?;
+        let parsed: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let tag = parsed["tag_name"]
+            .as_str()
+            .ok_or("latest release response had no tag_name")?;
+        let latest = tag.strip_prefix('v').unwrap_or(tag);
+        if latest != crate::VERSION {
+            println!(
+                "Update available! {} --> {latest}\n{}",
+                crate::VERSION,
+                parsed["html_url"].as_str().unwrap_or_default()
+            );
+        }
+        Ok::<(), String>(())
+    }
+    .await;
+    if let Err(error) = outcome {
+        println!("A problem occurred while checking for an update: {error}");
+    }
+}
+
 pub async fn run() -> ExitCode {
     // Upstream argparse accepts the two-letter short flag -fo; clap shorts
     // are single characters, so translate that one token.
@@ -559,6 +587,8 @@ pub async fn run() -> ExitCode {
         let _ = tokio::signal::ctrl_c().await;
         std::process::exit(0);
     });
+
+    check_for_update(&args.proxy).await;
 
     if let Some(proxy) = &args.proxy {
         println!("Using the proxy: {proxy}");
@@ -606,7 +636,7 @@ pub async fn run() -> ExitCode {
     for username in expand_usernames(&args.usernames) {
         println!("{}", printer.start(&username));
         let results = checker
-            .check_username_streaming(&manifest, &username, |site| {
+            .check_username_ordered_streaming(&manifest, &username, |site| {
                 if let Some(line) = printer.result_line(site) {
                     println!("{line}");
                 }
@@ -750,7 +780,10 @@ mod tests {
         let mut p = printer(false, false);
         assert_eq!(p.start("alice"), "[*] Checking username alice on:\n");
         p.claimed = 3;
-        assert_eq!(p.finish(), "[*] Search completed with 3 results");
+        assert!(p
+            .finish()
+            .starts_with("[*] Search completed with 3 results\n\nGo deeper than a username."));
+        assert!(p.finish().contains("Try OSINTSearch:"));
     }
 
     #[test]

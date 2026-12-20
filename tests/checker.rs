@@ -392,3 +392,33 @@ async fn head_response_with_advertised_gzip_body_still_classifies() {
     assert_eq!(results[0].result.status, QueryStatus::Claimed);
     assert_eq!(results[0].http_status, Some(200));
 }
+
+#[tokio::test]
+async fn ordered_streaming_reports_in_manifest_order() {
+    // A is slow, B and C finish first; the callback must still see A, B, C
+    // (upstream prints in manifest order, blocking on slow sites).
+    let server = start_server().await;
+    let manifest = manifest(
+        &server.base,
+        serde_json::json!({
+            "A": {"url": "{BASE}/slow", "urlMain": "{BASE}/",
+                  "username_claimed": "alice", "errorType": "status_code"},
+            "B": {"url": "{BASE}/claimed", "urlMain": "{BASE}/",
+                  "username_claimed": "alice", "errorType": "status_code"},
+            "C": {"url": "{BASE}/missing", "urlMain": "{BASE}/",
+                  "username_claimed": "alice", "errorType": "status_code"}
+        }),
+    );
+    let mut seen: Vec<String> = Vec::new();
+    let results = checker()
+        .check_username_ordered_streaming(&manifest, "alice", |site| {
+            seen.push(site.result.site_name.clone());
+        })
+        .await;
+    assert_eq!(seen, vec!["A", "B", "C"]);
+    let names: Vec<&str> = results
+        .iter()
+        .map(|r| r.result.site_name.as_str())
+        .collect();
+    assert_eq!(names, vec!["A", "B", "C"]);
+}

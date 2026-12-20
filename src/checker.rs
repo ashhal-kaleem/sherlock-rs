@@ -16,6 +16,7 @@
 
 use crate::result::{QueryResult, QueryStatus, SiteResult};
 use crate::sites::{ErrorType, Manifest, OneOrMany, RequestMethod, Site};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
@@ -136,6 +137,44 @@ impl Checker {
         }
         results.sort_by_key(|(index, _)| *index);
         results.into_iter().map(|(_, result)| result).collect()
+    }
+
+    /// Like [`Checker::check_username_streaming`], but invokes `on_result`
+    /// in manifest order: a finished result is held until every site before
+    /// it has reported, matching upstream's `QueryNotifyPrint` ordering
+    /// (which blocks on slow sites). The returned vector is in manifest
+    /// order too.
+    pub async fn check_username_ordered_streaming(
+        &self,
+        manifest: &Manifest,
+        username: &str,
+        mut on_result: impl FnMut(&SiteResult),
+    ) -> Vec<SiteResult> {
+        let mut pending: BTreeMap<usize, SiteResult> = BTreeMap::new();
+        let mut next = 0usize;
+        let mut ordered: Vec<SiteResult> = Vec::with_capacity(manifest.len());
+        let semaphore = Arc::new(Semaphore::new(self.config.concurrency.max(1)));
+        let mut tasks = JoinSet::new();
+        for (index, site) in manifest.iter().enumerate() {
+            let checker = self.clone();
+            let site = site.clone();
+            let username = username.to_string();
+            let semaphore = Arc::clone(&semaphore);
+            tasks.spawn(async move {
+                let _permit = semaphore.acquire_owned().await.expect("semaphore open");
+                (index, checker.check_site(&site, &username).await)
+            });
+        }
+        while let Some(joined) = tasks.join_next().await {
+            let (index, result) = joined.expect("probe task panicked");
+            pending.insert(index, result);
+            while let Some(result) = pending.remove(&next) {
+                on_result(&result);
+                ordered.push(result);
+                next += 1;
+            }
+        }
+        ordered
     }
 
     /// Probe a single site for `username`.

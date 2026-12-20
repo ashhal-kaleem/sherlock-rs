@@ -1363,8 +1363,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "sherlock-rs"
-version = "0.2.0"
+name = "sherlock-osint"
+version = "0.3.0"
 dependencies = [
  "clap",
  "csv",
