@@ -1,12 +1,22 @@
 # sherlock-rs
 
+[![CI](https://github.com/ashhal-kaleem/sherlock-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/ashhal-kaleem/sherlock-rs/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/sherlock-osint.svg)](https://crates.io/crates/sherlock-osint)
+[![docs.rs](https://docs.rs/sherlock-osint/badge.svg)](https://docs.rs/sherlock-osint)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 A Rust reimplementation of [Sherlock](https://github.com/sherlock-project/sherlock) —
 hunt down social media accounts by username across 481 social networks.
+**1.59× faster than the Python original** on the identical site manifest
+([benchmark](benchmarks/RESULTS.md)), as one static binary with no Python
+environment to set up.
+
+![sherlock-rs demo](assets/demo.gif)
 
 Sherlock is a well-known OSINT tool written in Python. This port keeps its
 site manifest format, detection semantics and CLI surface, and rebuilds the
-engine in Rust: one static binary, no Python environment, and concurrent
-probing of hundreds of sites with tokio.
+engine in Rust: concurrent probing of hundreds of sites with tokio, the full
+upstream flag surface, and txt/csv/xlsx reports.
 
 ## Install
 
