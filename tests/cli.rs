@@ -177,3 +177,98 @@ fn folderoutput_short_flag_and_question_mark_expansion() {
     assert!(stdout.contains("Checking username a-b on:"));
     assert!(stdout.contains("Checking username a.b on:"));
 }
+
+#[test]
+fn timeout_rejects_nan_and_infinity_without_panicking() {
+    let dir = temp_dir("timeout");
+    for bad in ["NaN", "inf", "-inf", "1e30"] {
+        let out = run(&["--local", &format!("--timeout={bad}"), "alice"], &dir);
+        assert!(!out.status.success(), "{bad} should fail");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("Invalid timeout value"),
+            "stderr for {bad}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
+#[test]
+fn json_empty_and_local_conflict_fail_cleanly() {
+    let dir = temp_dir("json-conflict");
+    let out = run(&["--json", "", "alice"], &dir);
+    assert!(!out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("Problem while attempting to access data file ''."),
+        "{stdout}"
+    );
+
+    let out = run(&["--local", "--json", "custom.json", "alice"], &dir);
+    assert!(!out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("You can only use one of --local or --json."),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn output_flag_writes_file_and_checks_expanded_count() {
+    let dir = temp_dir("output-flag");
+    let manifest = dir.join("manifest.json");
+    std::fs::write(
+        &manifest,
+        r#"{"DownSite": {"url": "http://127.0.0.1:1/{}", "urlMain": "http://127.0.0.1:1/",
+            "username_claimed": "alice", "errorType": "status_code"}}"#,
+    )
+    .unwrap();
+
+    let out = run(
+        &[
+            "--json",
+            manifest.to_str().unwrap(),
+            "--ignore-exclusions",
+            "--no-color",
+            "-o",
+            "custom.txt",
+            "alice",
+        ],
+        &dir,
+    );
+    assert!(out.status.success());
+    assert!(dir.join("custom.txt").exists());
+
+    let out = run(&["--local", "-o", "custom.txt", "a{?}b"], &dir);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout)
+        .contains("You can only use --output with a single username"));
+}
+
+#[test]
+fn colored_print_all_resets_terminal_color() {
+    let dir = temp_dir("color-reset");
+    let manifest = dir.join("manifest.json");
+    std::fs::write(
+        &manifest,
+        r#"{"DownSite": {"url": "http://127.0.0.1:1/{}", "urlMain": "http://127.0.0.1:1/",
+            "username_claimed": "alice", "errorType": "status_code"}}"#,
+    )
+    .unwrap();
+    let out = run(
+        &[
+            "--json",
+            manifest.to_str().unwrap(),
+            "--ignore-exclusions",
+            "--print-all",
+            "alice",
+        ],
+        &dir,
+    );
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let down_line = stdout
+        .lines()
+        .find(|l| l.contains("DownSite"))
+        .expect("DownSite line present");
+    assert!(down_line.ends_with("\x1b[0m"), "{down_line:?}");
+}

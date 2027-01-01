@@ -31,7 +31,10 @@ cargo build --release
 ```sh
 ./target/release/sherlock-rs USERNAME
 ./target/release/sherlock-rs --site GitHub --site Reddit USERNAME
+./target/release/sherlock-rs -o report.txt USERNAME
+./target/release/sherlock-rs -fo ./results --txt --csv alice bob
 ./target/release/sherlock-rs --print-all --csv --txt USERNAME
+./target/release/sherlock-rs --local --timeout 15 USERNAME
 ./target/release/sherlock-rs --proxy socks5://127.0.0.1:1080 USERNAME
 ./target/release/sherlock-rs "user{?}name"   # checks user_name, user-name, user.name
 ```
@@ -44,8 +47,18 @@ The flag surface mirrors upstream Sherlock: `--verbose/-v/-d`, `--output/-o`,
 
 By default the live site manifest is fetched from the Sherlock project (with
 its false-positive exclusions list), exactly as upstream does; `--local`
-forces the embedded copy. If the live manifest cannot be fetched, the run
-fails with upstream's error, exactly as upstream does.
+forces the embedded copy offline (and skips the update check). If the live
+manifest cannot be fetched, the run fails with upstream's error, exactly as
+upstream does. `--local` and `--json` cannot be combined.
+
+Output and validation notes:
+
+- `--output/-o` writes a single-username TXT report even without `--txt`, and
+  rejects `{?}` patterns that expand to multiple usernames.
+- `--folderoutput/-fo` is created only when writing `--txt` or `--csv` files;
+  `--xlsx` still writes `<username>.xlsx` in the current directory.
+- `--timeout` must be a positive finite number (default `60` seconds).
+- `--site` filtering and exclusion overrides are case-insensitive.
 
 ## How it works
 
@@ -68,7 +81,8 @@ fails with upstream's error, exactly as upstream does.
 ### Parity notes
 
 - The update check runs against this project's own GitHub releases
-  (upstream checks the Python project's), with upstream's message format.
+  (upstream checks the Python project's) using numeric version comparison,
+  with upstream's message format. It is skipped under `--local`.
 - A malformed `regexCheck` in a custom manifest reports that site as
   Unknown instead of crashing the run.
 - Per-site verdicts can still differ from a Python run minutes apart:

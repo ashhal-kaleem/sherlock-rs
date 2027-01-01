@@ -115,7 +115,7 @@ fn parse_timeout(value: &str) -> Result<f64, String> {
     let parsed: f64 = value.parse().map_err(|_| {
         format!("Invalid timeout value: {value}. Timeout must be a positive number.")
     })?;
-    if parsed <= 0.0 {
+    if !parsed.is_finite() || parsed <= 0.0 || Duration::try_from_secs_f64(parsed).is_err() {
         return Err(format!(
             "Invalid timeout value: {value}. Timeout must be a positive number."
         ));
@@ -167,7 +167,7 @@ impl Printer {
 
     pub fn start(&self, username: &str) -> String {
         format!(
-            "{}{}[{}*{}] Checking username{} {}{} on:\n",
+            "{}{}[{}*{}] Checking username{} {}{} on:{}\n",
             self.paint(color::BRIGHT, ""),
             self.paint(color::GREEN, ""),
             self.paint(color::YELLOW, ""),
@@ -175,6 +175,7 @@ impl Printer {
             self.paint(color::WHITE, ""),
             username,
             self.paint(color::GREEN, ""),
+            self.paint(color::RESET, ""),
         )
     }
 
@@ -217,36 +218,40 @@ impl Printer {
                 ))
             }
             QueryStatus::Available if self.print_all => Some(format!(
-                "{}{} {}{}:{} Not Found!",
+                "{}{} {}{}:{} Not Found!{}",
                 bracket(self, "-", color::RED),
                 time_text,
                 self.paint(color::GREEN, ""),
                 result.site_name,
                 self.paint(color::YELLOW, ""),
+                self.paint(color::RESET, ""),
             )),
             QueryStatus::Unknown if self.print_all => Some(format!(
-                "{} {}{}:{} {}{} ",
+                "{} {}{}:{} {}{} {}",
                 bracket(self, "-", color::RED),
                 self.paint(color::GREEN, ""),
                 result.site_name,
                 self.paint(color::RED, ""),
                 result.context.as_deref().unwrap_or(""),
                 self.paint(color::YELLOW, ""),
+                self.paint(color::RESET, ""),
             )),
             QueryStatus::Illegal if self.print_all => Some(format!(
-                "{} {}{}:{} Illegal Username Format For This Site!",
+                "{} {}{}:{} Illegal Username Format For This Site!{}",
                 bracket(self, "-", color::RED),
                 self.paint(color::GREEN, ""),
                 result.site_name,
                 self.paint(color::YELLOW, ""),
+                self.paint(color::RESET, ""),
             )),
             QueryStatus::Waf if self.print_all => Some(format!(
-                "{} {}{}:{} Blocked by bot detection{} (proxy may help)",
+                "{} {}{}:{} Blocked by bot detection{} (proxy may help){}",
                 bracket(self, "-", color::RED),
                 self.paint(color::GREEN, ""),
                 result.site_name,
                 self.paint(color::RED, ""),
                 self.paint(color::YELLOW, ""),
+                self.paint(color::RESET, ""),
             )),
             _ => None,
         }
@@ -299,13 +304,18 @@ async fn fetch_text(
 /// then apply exclusions, NSFW removal and `--site` pruning in upstream's
 /// order. Returns the manifest to probe.
 async fn load_manifest(args: &Args) -> Result<Manifest, String> {
+    if args.local && args.json_file.is_some() {
+        return Err("You can only use one of --local or --json.".to_string());
+    }
     let mut manifest;
     if args.local {
         // Upstream --local also disables exclusions.
         manifest = Manifest::embedded();
     } else {
         let json = match &args.json_file {
-            Some(location) if location.chars().all(|c| c.is_ascii_digit()) => {
+            Some(location)
+                if !location.is_empty() && location.chars().all(|c| c.is_ascii_digit()) =>
+            {
                 // Upstream PR number: resolve to the PR head's manifest.
                 let api = format!(
                     "https://api.github.com/repos/sherlock-project/sherlock/pulls/{location}"
@@ -351,7 +361,12 @@ async fn load_manifest(args: &Args) -> Result<Manifest, String> {
                         .lines()
                         .map(str::trim)
                         .filter(|line| !line.is_empty())
-                        .filter(|line| !args.site_list.iter().any(|site| site == line))
+                        .filter(|line| {
+                            !args
+                                .site_list
+                                .iter()
+                                .any(|site| site.eq_ignore_ascii_case(line))
+                        })
                         .collect();
                     manifest.remove_sites(&exclusions);
                 }
@@ -443,6 +458,10 @@ pub fn write_csv(
     Ok(())
 }
 
+fn hyperlink_formula(url: &str) -> String {
+    format!("=HYPERLINK(\"{}\")", url.replace('"', "\"\""))
+}
+
 /// Write the `--xlsx` report with upstream's columns and hyperlink formulas.
 pub fn write_xlsx(
     path: &PathBuf,
@@ -473,16 +492,16 @@ pub fn write_xlsx(
         }
         worksheet.write_string(row, 0, username)?;
         worksheet.write_string(row, 1, &site.result.site_name)?;
-        worksheet.write_formula(
-            row,
-            2,
-            format!("=HYPERLINK(\"{}\")", site.url_main).as_str(),
-        )?;
-        worksheet.write_formula(
-            row,
-            3,
-            format!("=HYPERLINK(\"{}\")", site.url_user).as_str(),
-        )?;
+        if site.url_main.is_empty() {
+            worksheet.write_string(row, 2, "")?;
+        } else {
+            worksheet.write_formula(row, 2, hyperlink_formula(&site.url_main).as_str())?;
+        }
+        if site.url_user.is_empty() {
+            worksheet.write_string(row, 3, "")?;
+        } else {
+            worksheet.write_formula(row, 3, hyperlink_formula(&site.url_user).as_str())?;
+        }
         worksheet.write_string(row, 4, site.result.status.to_string())?;
         if let Some(code) = site.http_status {
             worksheet.write_number(row, 5, code)?;
@@ -538,6 +557,25 @@ fn dump_block(manifest: &Manifest, username: &str, site: &SiteResult) -> String 
 const FORGE_API_LATEST_RELEASE: &str =
     "https://api.github.com/repos/ashhal-kaleem/sherlock-rs/releases/latest";
 
+fn parse_version(version: &str) -> Option<(u64, u64, u64)> {
+    let core = version.split(['-', '+']).next()?;
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next().unwrap_or("0").parse().ok()?;
+    let patch = parts.next().unwrap_or("0").parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch))
+}
+
+fn is_newer_version(current: &str, latest: &str) -> bool {
+    match (parse_version(current), parse_version(latest)) {
+        (Some(cur), Some(lat)) => lat > cur,
+        _ => latest != current,
+    }
+}
+
 /// Check for a newer release and print upstream's update notice. Any
 /// failure prints upstream's problem line and the run continues.
 async fn check_for_update(proxy: &Option<String>) {
@@ -548,7 +586,7 @@ async fn check_for_update(proxy: &Option<String>) {
             .as_str()
             .ok_or("latest release response had no tag_name")?;
         let latest = tag.strip_prefix('v').unwrap_or(tag);
-        if latest != crate::VERSION {
+        if is_newer_version(crate::VERSION, latest) {
             println!(
                 "Update available! {} --> {latest}\n{}",
                 crate::VERSION,
@@ -582,13 +620,15 @@ pub async fn run() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    // Exit gracefully on Ctrl-C, as upstream's signal handler does.
+    // Exit with SIGINT status on Ctrl-C.
     tokio::spawn(async {
         let _ = tokio::signal::ctrl_c().await;
-        std::process::exit(0);
+        std::process::exit(130);
     });
 
-    check_for_update(&args.proxy).await;
+    if !args.local {
+        check_for_update(&args.proxy).await;
+    }
 
     if let Some(proxy) = &args.proxy {
         println!("Using the proxy: {proxy}");
@@ -597,7 +637,8 @@ pub async fn run() -> ExitCode {
         println!("You can only use one of the output methods.");
         return ExitCode::FAILURE;
     }
-    if args.output.is_some() && args.usernames.len() != 1 {
+    let usernames = expand_usernames(&args.usernames);
+    if args.output.is_some() && usernames.len() != 1 {
         println!("You can only use --output with a single username");
         return ExitCode::FAILURE;
     }
@@ -633,7 +674,7 @@ pub async fn run() -> ExitCode {
         claimed: 0,
     };
 
-    for username in expand_usernames(&args.usernames) {
+    for username in usernames {
         println!("{}", printer.start(&username));
         let results = checker
             .check_username_ordered_streaming(&manifest, &username, |site| {
@@ -649,19 +690,25 @@ pub async fn run() -> ExitCode {
             }
         }
 
+        let write_txt_report = args.output_txt || args.output.is_some();
+        if (write_txt_report || args.csv) && args.folderoutput.is_some() {
+            if let Some(folder) = &args.folderoutput {
+                if let Err(error) = std::fs::create_dir_all(folder) {
+                    println!("ERROR:  {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+
         let result_file = if let Some(output) = &args.output {
             output.clone()
         } else if let Some(folder) = &args.folderoutput {
-            if let Err(error) = std::fs::create_dir_all(folder) {
-                println!("ERROR:  {error}");
-                return ExitCode::FAILURE;
-            }
             folder.join(format!("{username}.txt"))
         } else {
             PathBuf::from(format!("{username}.txt"))
         };
 
-        if args.output_txt {
+        if write_txt_report {
             if let Err(error) = write_txt(&result_file, &results) {
                 println!("ERROR:  {error}");
                 return ExitCode::FAILURE;
@@ -792,6 +839,46 @@ mod tests {
         assert!(parse_timeout("0").is_err());
         assert!(parse_timeout("-1").is_err());
         assert!(parse_timeout("abc").is_err());
+        assert!(parse_timeout("NaN").is_err());
+        assert!(parse_timeout("inf").is_err());
+        assert!(parse_timeout("-inf").is_err());
+        assert!(parse_timeout("1e30").is_err());
+    }
+
+    #[test]
+    fn colored_lines_reset_ansi() {
+        let mut p = Printer {
+            verbose: false,
+            print_all: true,
+            color: true,
+            browse: false,
+            claimed: 0,
+        };
+        assert!(p.start("alice").ends_with("\x1b[0m\n"));
+        for status in [
+            QueryStatus::Claimed,
+            QueryStatus::Available,
+            QueryStatus::Unknown,
+            QueryStatus::Illegal,
+            QueryStatus::Waf,
+        ] {
+            let line = p.result_line(&site_result(status)).unwrap();
+            if status != QueryStatus::Claimed {
+                assert!(line.ends_with(color::RESET), "{status:?}: {line:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn version_and_hyperlink_helpers() {
+        assert!(is_newer_version("0.3.0", "0.3.1"));
+        assert!(is_newer_version("0.3.0", "0.10.0"));
+        assert!(!is_newer_version("0.3.0", "0.3.0"));
+        assert!(!is_newer_version("0.3.0", "0.2.9"));
+        assert_eq!(
+            hyperlink_formula("https://example.com/\"q\""),
+            "=HYPERLINK(\"https://example.com/\"\"q\"\"\")"
+        );
     }
 
     #[test]

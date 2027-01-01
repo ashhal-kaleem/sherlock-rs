@@ -158,8 +158,10 @@ impl Site {
         {
             return Err("errorType \"message\" requires a non-empty errorMsg".to_string());
         }
-        if self.error_type.contains(&ErrorType::ResponseUrl) && self.error_url.is_none() {
-            return Err("errorType \"response_url\" requires errorUrl".to_string());
+        if self.error_type.contains(&ErrorType::ResponseUrl)
+            && self.error_url.as_deref().is_none_or(str::is_empty)
+        {
+            return Err("errorType \"response_url\" requires a non-empty errorUrl".to_string());
         }
         Ok(())
     }
@@ -385,6 +387,11 @@ mod tests {
         let bad = r#"{"Bad": {"url": "https://x/{}", "urlMain": "https://x/",
             "username_claimed": "blue", "errorType": "response_url"}}"#;
         let error = Manifest::parse(bad).unwrap_err();
+        assert!(error.to_string().contains("errorUrl"), "{error}");
+
+        let empty = r#"{"Bad": {"url": "https://x/{}", "urlMain": "https://x/",
+            "username_claimed": "blue", "errorType": "response_url", "errorUrl": ""}}"#;
+        let error = Manifest::parse(empty).unwrap_err();
         assert!(error.to_string().contains("errorUrl"), "{error}");
     }
 
